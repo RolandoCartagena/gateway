@@ -1,0 +1,90 @@
+server:
+  port: 8762
+        
+## Configuración Clásica de Eureka
+eureka:
+  instance:
+    preferIpAddress: true
+    hostname: ${HOSTNAME:localhost}
+  client:
+    registerWithEureka: true
+    fetchRegistry: true
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+      
+spring:
+  application:
+    name: gateway
+    
+  data:
+    redis:
+      url: redis://192.168.1.199:6479
+      
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+          globalcors:
+            cors-configurations:
+              '[/**]': ## Para todas las rutas
+                allowedOrigins: ${ALLOWED_ORIGINS:*}
+                allowedHeaders: "*"
+                allowedMethods:
+                  - POST
+                  - OPTIONS
+                  - GET
+                  - PUT
+                  - PATCH
+                  - DELETE 
+      
+      # REGISTRO DE RUTAS
+      routes:
+        # 1. Endpoint de Login (Público - Sin filtro perimetral)
+        - id: users_auth_route
+          uri: lb://users-service
+          predicates:
+            - Path=/users-service/auth/**
+          filters:
+            - StripPrefix=1
+
+        # 2. Perfil de Usuario (Protegido - Requiere validación del Phantom Token)
+        - id: users_profile_route
+          uri: lb://users-service
+          predicates:
+            - Path=/users-service/users/**
+          filters:
+            - StripPrefix=1
+            - name: PhantomTokenFilter
+            
+        # 3. Órdenes de Compra (Protegido - Requiere validación del Phantom Token)
+        - id: orders_secure_route
+          uri: lb://orders-service
+          predicates:
+            - Path=/orders-service/**
+          filters:
+            - PhantomTokenFilter             
+
+        # 4. Catálogo de Libros (Público con Elasticsearch)
+        - id: catalogue_route
+          uri: lb://catalogue-service
+          predicates:
+            - Path=/catalogue-service/books**
+          filters:
+            - StripPrefix=1            
+
+## Configuración del Actuator en modo seguro de lectura
+management:
+  endpoint:
+    gateway:
+      access: READ_ONLY
+  endpoints:
+    web:
+      exposure:
+        include:
+          - '*'
